@@ -19,7 +19,8 @@ type Line = { title: string; artist: string; youtube: string; onedrive: string }
 type FormState = { date: string; event: string; songlead: string[]; backup: string[]; lines: Line[] };
 
 const KEY = "music-library-v5";
-const PIN_KEY = "music-library-pin";
+// Only the admin can set this: it is a SHA-256 hash stored in Vercel (NEXT_PUBLIC_ADMIN_PIN_HASH).
+const ADMIN_HASH = (process.env.NEXT_PUBLIC_ADMIN_PIN_HASH ?? "").trim().toLowerCase();
 const emptyLine: Line = { title: "", artist: "", youtube: "", onedrive: "" };
 const emptyForm: FormState = { date: "", event: "", songlead: [], backup: [], lines: [{ ...emptyLine }] };
 const SORTS = {
@@ -130,14 +131,14 @@ export default function MusicLibrary() {
   const [del, setDel] = useState<Entry | null>(null);
   const [pin, setPin] = useState("");
   const [pinMsg, setPinMsg] = useState("");
-  const [hasPin, setHasPin] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(0);
 
   useEffect(() => {
     const seed = () => seedSongs.map((s) => ({ id: crypto.randomUUID(), ...s }));
     try {
       const saved = localStorage.getItem(KEY);
       setEntries(saved !== null ? JSON.parse(saved) : seed());
-      setHasPin(!!localStorage.getItem(PIN_KEY));
     } catch {
       setEntries(seed());
     }
@@ -254,17 +255,18 @@ export default function MusicLibrary() {
   function closeDel() { setDel(null); setPin(""); setPinMsg(""); }
   async function confirmDelete(ev: React.FormEvent) {
     ev.preventDefault();
-    if (!del) return;
-    if (!hasPin) {
-      if (pin.length < 4) return setPinMsg("Use at least 4 characters.");
-      try { localStorage.setItem(PIN_KEY, await sha(pin)); } catch {}
-      setHasPin(true); setPin(""); setPinMsg("PIN saved. Enter it again to delete this song.");
-      return;
-    }
-    if ((await sha(pin)) === localStorage.getItem(PIN_KEY)) {
+    if (!del || !ADMIN_HASH) return;
+    if (Date.now() < lockedUntil) return setPinMsg("Too many wrong tries. Wait a minute and try again.");
+    if ((await sha(pin)) === ADMIN_HASH) {
       setEntries((p) => p.filter((x) => x.id !== del.id));
+      setTries(0);
       closeDel();
-    } else setPinMsg("Wrong PIN. Nothing was deleted.");
+      closeForm();
+    } else {
+      const n = tries + 1;
+      if (n >= 5) { setTries(0); setLockedUntil(Date.now() + 60000); setPinMsg("Too many wrong tries. Wait a minute and try again."); }
+      else { setTries(n); setPinMsg("Wrong PIN. Nothing was deleted."); }
+    }
     setPin("");
   }
 
@@ -396,6 +398,15 @@ export default function MusicLibrary() {
                 {editingId ? "Save changes" : "Save songs"}
               </button>
               <button type="button" onClick={closeForm} className={`${btn} bg-[#161616] px-5 py-2`}>Cancel</button>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={() => { const cur = entries.find((x) => x.id === editingId); if (cur) setDel(cur); }}
+                  className="ml-auto rounded-md border border-[#c01818] px-5 py-2 font-semibold text-[#ff6b6b] hover:bg-[#2a1212]"
+                >
+                  Delete this song
+                </button>
+              )}
             </div>
           </form>
         )}
@@ -442,7 +453,6 @@ export default function MusicLibrary() {
                   </span>
                 ))}
                 <button onClick={() => openEdit(e)} className={btn}>Edit</button>
-                <button onClick={() => setDel(e)} className={`${btn} text-[#ff6b6b] hover:bg-[#2a1212]`}>Delete</button>
               </div>
             </li>
           ))}
@@ -457,22 +467,30 @@ export default function MusicLibrary() {
       {del && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true">
           <form onSubmit={confirmDelete} className="w-full max-w-sm rounded-lg bg-[#161616] p-6 shadow-xl">
-            <h2 className="text-xl font-semibold">{hasPin ? "Enter PIN to delete" : "Create a delete PIN"}</h2>
-            <p className="mt-2 text-sm text-[#a3a3a3]">
-              {hasPin
-                ? `This will delete "${del.title}" on ${fmt(del.date)}.`
-                : "Deleting is protected by a PIN. Choose one now and keep it safe."}
-            </p>
-            <input
-              type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)}
-              aria-label="PIN" className={`${inp} mt-4`} autoComplete="off"
-            />
-            {pinMsg && <p className="mt-2 text-sm font-medium text-[#ff6b6b]">{pinMsg}</p>}
+            <h2 className="text-xl font-semibold">Admin PIN required</h2>
+            {ADMIN_HASH ? (
+              <>
+                <p className="mt-2 text-sm text-[#a3a3a3]">
+                  Enter the admin PIN to delete &ldquo;{del.title}&rdquo; ({fmt(del.date)}).
+                </p>
+                <input
+                  type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)}
+                  aria-label="Admin PIN" className={`${inp} mt-4`} autoComplete="off"
+                />
+                {pinMsg && <p className="mt-2 text-sm font-medium text-[#ff6b6b]">{pinMsg}</p>}
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-[#a3a3a3]">
+                Deleting is turned off because the admin has not set the PIN yet. Please ask the admin.
+              </p>
+            )}
             <div className="mt-5 flex gap-3">
-              <button type="submit" className="rounded-md bg-[#c01818] px-4 py-2 font-semibold text-white hover:bg-[#e11d1d]">
-                {hasPin ? "Delete song" : "Save PIN"}
-              </button>
-              <button type="button" onClick={closeDel} className={`${btn} px-4 py-2`}>Cancel</button>
+              {ADMIN_HASH && (
+                <button type="submit" className="rounded-md bg-[#c01818] px-4 py-2 font-semibold text-white hover:bg-[#e11d1d]">
+                  Delete song
+                </button>
+              )}
+              <button type="button" onClick={closeDel} className={`${btn} px-4 py-2`}>{ADMIN_HASH ? "Cancel" : "Close"}</button>
             </div>
           </form>
         </div>
