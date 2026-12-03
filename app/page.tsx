@@ -18,7 +18,7 @@ type Entry = {
 type Line = { title: string; artist: string; youtube: string; onedrive: string };
 type FormState = { date: string; event: string; songlead: string[]; backup: string[]; lines: Line[] };
 
-const KEY = "music-library-v3";
+const KEY = "music-library-v5";
 const PIN_KEY = "music-library-pin";
 const emptyLine: Line = { title: "", artist: "", youtube: "", onedrive: "" };
 const emptyForm: FormState = { date: "", event: "", songlead: [], backup: [], lines: [{ ...emptyLine }] };
@@ -34,7 +34,10 @@ type SortKey = keyof typeof SORTS;
 
 const uniq = (a: string[]) =>
   Array.from(new Set(a.map((x) => x.trim()).filter(Boolean))).sort((x, y) => x.localeCompare(y));
-const fixUrl = (u: string) => (u.trim() ? (/^https?:\/\//i.test(u.trim()) ? u.trim() : `https://${u.trim()}`) : "");
+const fixUrl = (u: string) => {
+  const t = u.trim();
+  return !t || /^https?:\/\//i.test(t) || /\s/.test(t) ? t : `https://${t}`;
+};
 const fmt = (d: string) =>
   d ? new Date(d + "T00:00:00").toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "No date";
 const sortVal = (e: Entry, k: SortKey) => (k === "songlead" ? e.songlead.join(", ") : k === "backup" ? e.backup.join(", ") : e[k]);
@@ -429,11 +432,15 @@ export default function MusicLibrary() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {e.youtube && <a href={e.youtube} target="_blank" rel="noopener noreferrer" className="rounded-md border border-[#e11d1d] px-3 py-1.5 text-sm font-semibold text-[#ff5a5a] hover:bg-[#e11d1d] hover:text-white">YouTube</a>}
-                {e.onedrive && (
+                {e.onedrive && (/^https?:\/\//i.test(e.onedrive) ? (
                   <a href={e.onedrive} target="_blank" rel="noopener noreferrer" className="rounded-md border border-[#555] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#333]">
                     {e.onedrive.includes("google") ? "Drive" : "OneDrive"}
                   </a>
-                )}
+                ) : (
+                  <span title="File name" className="max-w-[14rem] truncate rounded-md border border-[#2e2e2e] px-3 py-1.5 text-sm text-[#a3a3a3]">
+                    {e.onedrive}
+                  </span>
+                ))}
                 <button onClick={() => openEdit(e)} className={btn}>Edit</button>
                 <button onClick={() => setDel(e)} className={`${btn} text-[#ff6b6b] hover:bg-[#2a1212]`}>Delete</button>
               </div>
