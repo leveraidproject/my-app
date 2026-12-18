@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { seedSongs } from "./songs";
+import { adminHash } from "./admin";
 
 type Entry = {
   id: string;
@@ -18,9 +19,9 @@ type Entry = {
 type Line = { title: string; artist: string; youtube: string; onedrive: string };
 type FormState = { date: string; event: string; songlead: string[]; backup: string[]; lines: Line[] };
 
-const KEY = "music-library-v5";
-// Only the admin can set this: it is a SHA-256 hash stored in Vercel (NEXT_PUBLIC_ADMIN_PIN_HASH).
-const ADMIN_HASH = (process.env.NEXT_PUBLIC_ADMIN_PIN_HASH ?? "").trim().toLowerCase();
+const KEY = "music-library-v6";
+// Only the admin sets this: a SHA-256 hash in app/admin.ts, or NEXT_PUBLIC_ADMIN_PIN_HASH in Vercel.
+const ADMIN_HASH = (process.env.NEXT_PUBLIC_ADMIN_PIN_HASH || adminHash).trim().toLowerCase();
 const emptyLine: Line = { title: "", artist: "", youtube: "", onedrive: "" };
 const emptyForm: FormState = { date: "", event: "", songlead: [], backup: [], lines: [{ ...emptyLine }] };
 const SORTS = {
